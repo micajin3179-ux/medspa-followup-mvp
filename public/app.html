@@ -1,0 +1,181 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Medspa Follow-Up Dashboard</title>
+    <style>
+      body { font-family: Inter, Arial, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .card { background: #1e293b; border-radius: 12px; padding: 16px; }
+      input, select, button, textarea { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #0b1220; color: #e2e8f0; }
+      button { background: #2563eb; border: none; font-weight: 600; cursor: pointer; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { text-align: left; padding: 8px; border-bottom: 1px solid #334155; font-size: 13px; }
+      h1, h2 { margin-top: 0; }
+      .muted { color: #94a3b8; font-size: 12px; }
+      .stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+      .stat { background:#0b1220; border-radius:10px; padding:12px; }
+      .stat strong { display:block; font-size:22px; }
+      .topnav a { color:#93c5fd; margin-right:14px; }
+    </style>
+  </head>
+  <body>
+    <div class="topnav"><a href="/">Landing</a><a href="/onboarding">Onboarding</a></div>
+    <h1>Medspa Follow-Up Assistant</h1>
+    <p class="muted" id="accountInfo"></p>
+
+    <div class="card" style="margin-bottom:16px;">
+      <h2>Login</h2>
+      <form id="loginForm" class="row" style="grid-template-columns:1fr 1fr 120px;align-items:end;">
+        <div><label>Email</label><input name="email" type="email" required/></div>
+        <div><label>Password</label><input name="password" type="password" required/></div>
+        <div><button type="submit">Login</button></div>
+      </form>
+      <p class="muted" id="loginMsg">Tip: Create account in onboarding first.</p>
+      <button id="portalBtn" type="button" style="max-width:260px">Open Billing Portal</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="row" style="margin-top:16px;">
+      <div class="card">
+        <h2>Add Lead</h2>
+        <form id="leadForm">
+          <label>Name</label><br />
+          <input name="name" required /><br /><br />
+          <label>Phone (+1...)</label><br />
+          <input name="phone" required /><br /><br />
+          <label>Service</label><br />
+          <input name="service" placeholder="Botox consult" /><br /><br />
+          <label><input style="width:auto" type="checkbox" name="consentGiven" required /> I consent to SMS follow-ups.</label><br /><br />
+          <label>Consent Text (exact shown to lead)</label><br />
+          <textarea name="consentText" required>By checking this box, you agree to receive SMS follow-ups from Your Med Spa. Msg/data rates may apply. Reply STOP to opt out.</textarea><br /><br />
+          <button type="submit">Create Lead</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Settings</h2>
+        <form id="settingsForm">
+          <label>Business Name</label><br />
+          <input name="businessName" /><br /><br />
+          <label>Twilio From Number</label><br />
+          <input name="twilioFromNumber" placeholder="+1..." /><br /><br />
+          <label>Stripe Price ID</label><br />
+          <input name="stripePriceId" placeholder="price_..." /><br /><br />
+          <label>App Base URL</label><br />
+          <input name="appBaseUrl" placeholder="https://yourapp.com" /><br /><br />
+          <label>Send Real SMS?</label><br />
+          <select name="sendSms"><option value="false">No</option><option value="true">Yes</option></select><br /><br />
+          <button type="submit">Save Settings</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;"><h2>Suppressions (STOP opt-outs)</h2><table><thead><tr><th>Phone</th><th>Reason</th><th>Created</th></tr></thead><tbody id="suppRows"></tbody></table></div>
+    <div class="card" style="margin-top:16px;"><h2>Leads</h2><table><thead><tr><th>Name</th><th>Phone</th><th>Service</th><th>Stage</th><th>Step</th><th>Next</th></tr></thead><tbody id="leadRows"></tbody></table></div>
+    <div class="card" style="margin-top:16px;"><h2>Messages</h2><table><thead><tr><th>Time</th><th>Dir</th><th>To/From</th><th>Status</th><th>Body</th></tr></thead><tbody id="messageRows"></tbody></table></div>
+
+    <script>
+      function token(){ return localStorage.getItem('msa_token') || ''; }
+      async function j(url, opts={}){
+        opts.headers = opts.headers || {};
+        if (token()) opts.headers.Authorization = `Bearer ${token()}`;
+        const r = await fetch(url, opts);
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Request failed');
+        return data;
+      }
+
+      async function refresh() {
+        if (!token()) return;
+        try {
+          const [account, leads, messages, settings, suppressions] = await Promise.all([
+            j('/api/account'), j('/api/leads'), j('/api/messages'), j('/api/settings'), j('/api/suppressions')
+          ]);
+
+          document.getElementById('accountInfo').textContent = `${account.email} • billing: ${account.billingStatus}`;
+
+          Object.keys(settings).forEach(k => {
+            const el = document.querySelector(`[name=${k}]`);
+            if (!el) return;
+            if (el.tagName === 'SELECT') el.value = String(settings[k]);
+            else el.value = settings[k] ?? '';
+          });
+
+          const stats = [
+            ['Total Leads', leads.length],
+            ['New', leads.filter(l => l.stage === 'new').length],
+            ['Replied', leads.filter(l => l.stage === 'replied').length],
+            ['Booked', leads.filter(l => l.stage === 'booked').length]
+          ];
+          document.getElementById('stats').innerHTML = stats.map(s => `<div class='stat'><span>${s[0]}</span><strong>${s[1]}</strong></div>`).join('');
+
+          document.getElementById('suppRows').innerHTML = suppressions.map(s => `<tr><td>${s.phone}</td><td>${s.reason}</td><td>${new Date(s.createdAt).toLocaleString()}</td></tr>`).join('') || '<tr><td colspan="3">None</td></tr>';
+
+          document.getElementById('leadRows').innerHTML = leads.map(l => `
+            <tr><td>${l.name}</td><td>${l.phone}</td><td>${l.service||''}</td>
+            <td><select data-id="${l.id}">${['new','replied','booked','lost'].map(v=>`<option ${l.stage===v?'selected':''}>${v}</option>`).join('')}</select></td>
+            <td>${l.sequenceStep}</td><td>${l.nextFollowupAt ? new Date(l.nextFollowupAt).toLocaleString() : '-'}</td></tr>
+          `).join('');
+
+          document.querySelectorAll('select[data-id]').forEach(el => {
+            el.onchange = async () => {
+              await j(`/api/leads/${el.dataset.id}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({stage:el.value, nextFollowupAt: el.value==='booked'?null:undefined})});
+              refresh();
+            };
+          });
+
+          document.getElementById('messageRows').innerHTML = messages.slice(0, 50).map(m => `<tr><td>${new Date(m.createdAt).toLocaleString()}</td><td>${m.direction}</td><td>${m.to}</td><td>${m.status}</td><td>${m.body}</td></tr>`).join('');
+        } catch (e) {
+          document.getElementById('loginMsg').textContent = e.message;
+        }
+      }
+
+      document.getElementById('loginForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const payload = Object.fromEntries(new FormData(e.target).entries());
+        try {
+          const result = await j('/api/auth/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+          localStorage.setItem('msa_token', result.token);
+          document.getElementById('loginMsg').textContent = 'Logged in.';
+          refresh();
+        } catch (err) {
+          document.getElementById('loginMsg').textContent = err.message;
+        }
+      };
+
+      document.getElementById('leadForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = Object.fromEntries(fd.entries());
+        payload.consentGiven = fd.get('consentGiven') === 'on';
+        await j('/api/leads', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+        e.target.reset();
+        refresh();
+      };
+
+      document.getElementById('settingsForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const payload = Object.fromEntries(fd.entries());
+        payload.sendSms = payload.sendSms === 'true';
+        await j('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+        refresh();
+      };
+
+      document.getElementById('portalBtn').onclick = async () => {
+        try {
+          const result = await j('/api/billing/portal', { method:'POST' });
+          if (result.url) window.location.href = result.url;
+        } catch (err) {
+          document.getElementById('loginMsg').textContent = err.message;
+        }
+      };
+
+      refresh();
+      setInterval(refresh, 10000);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Onboarding - Medspa Follow-Up</title>
+  <style>
+    body{font-family:Inter,Arial,sans-serif;background:#0f172a;color:#e2e8f0;margin:0}
+    .wrap{max-width:760px;margin:0 auto;padding:30px 18px}
+    .card{background:#1e293b;border-radius:14px;padding:20px;margin-bottom:14px}
+    input,button{width:100%;padding:10px;border-radius:8px;border:1px solid #334155;background:#0b1220;color:#e2e8f0}
+    button{background:#2563eb;border:none;font-weight:700;cursor:pointer}
+    .muted{color:#94a3b8;font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a href="/" style="color:#93c5fd">← Back</a>
+    <h1>Onboarding Wizard</h1>
+
+    <div class="card">
+      <h3>Step 1: Create Account</h3>
+      <form id="registerForm">
+        <label>Business Name</label><br><input name="businessName" required><br><br>
+        <label>Email</label><br><input type="email" name="email" required><br><br>
+        <label>Password</label><br><input type="password" name="password" required><br><br>
+        <button type="submit">Create Account</button>
+      </form>
+      <p class="muted" id="authMsg"></p>
+    </div>
+
+    <div class="card">
+      <h3>Step 2: Billing</h3>
+      <form id="billingForm">
+        <label>Owner Email</label><br><input name="email" type="email" placeholder="owner@medspa.com"><br><br>
+        <button type="submit">Open Stripe Checkout</button>
+      </form>
+      <p class="muted" id="billingMsg"></p>
+    </div>
+
+    <div class="card">
+      <h3>Step 3: Go Live</h3>
+      <a href="/app" style="color:#93c5fd">Open Dashboard →</a>
+    </div>
+  </div>
+
+<script>
+  function token(){ return localStorage.getItem('msa_token') || ''; }
+  async function j(url, opts={}){
+    opts.headers = opts.headers || {};
+    if (token()) opts.headers.Authorization = `Bearer ${token()}`;
+    const r = await fetch(url, opts);
+    return r.json();
+  }
+
+  document.getElementById('registerForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(e.target).entries());
+    const result = await j('/api/auth/register', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    });
+    if (result.token) {
+      localStorage.setItem('msa_token', result.token);
+      document.getElementById('authMsg').textContent = 'Account created. You are logged in.';
+    } else {
+      document.getElementById('authMsg').textContent = result.error || 'Could not create account.';
+    }
+  };
+
+  document.getElementById('billingForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(e.target).entries());
+    const result = await j('/api/billing/checkout', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    });
+    if (result.url) window.location.href = result.url;
+    else document.getElementById('billingMsg').textContent = result.error || result.hint || 'Billing not configured yet.';
+  };
+</script>
+</body>
+</html>

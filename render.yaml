@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: medspa-followup-mvp
+    env: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: PORT
+        value: 3000

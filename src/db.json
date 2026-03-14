@@ -1,0 +1,17 @@
+{
+  "accounts": [],
+  "sessions": [],
+  "leads": [],
+  "messages": [],
+  "consents": [],
+  "suppressions": [],
+  "inboundEvents": [],
+  "customers": [],
+  "settings": {
+    "businessName": "Your Med Spa",
+    "twilioFromNumber": "",
+    "sendSms": false,
+    "stripePriceId": "",
+    "appBaseUrl": "http://localhost:3000"
+  }
+}
